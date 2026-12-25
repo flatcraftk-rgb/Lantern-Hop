@@ -25,9 +25,9 @@ button{background:var(--btn);color:var(--ink);border:2px solid var(--ink);border
 </head>
 <body>
 <h1>Lantern Hop</h1>
-<div>Arrow keys or WASD to move, Space to jump (press again in the air to double jump), R to restart.</div>
+<div>Arrow keys or WASD to move, Space to jump (press again in the air to double jump), R to restart, C to change camera.</div>
 <div id="wrap"><div id="view"></div><div id="menu"></div></div>
-<div id="hud" aria-live="polite"></div><button id="pause">Pause</button>
+<div id="hud" aria-live="polite"></div><button id="pause">Pause</button> <button id="cam">Camera: Follow</button>
 <div class="pad"><button data-k="left">Left</button><button data-k="up">Forward</button><button data-k="down">Back</button><button data-k="right">Right</button><button data-k="jump">Jump</button></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -70,6 +70,17 @@ const feet=[-.18,.18].map(x=>part(new THREE.BoxGeometry(.22,.16,.34),'#1d2450',x
 part(new THREE.BoxGeometry(.76,.14,.76),'#ffd166',0,-.12,0);
 part(new THREE.BoxGeometry(.4,.45,.2),'#3fae85',0,-.05,.45);
 glow(hero,'#ffb347',1.8).material.opacity=.2;
+// Terrain far below: hills, a lake and snowy mountains
+const land=new THREE.PlaneGeometry(90,110,30,36), pos=land.attributes.position;
+for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getY(i);pos.setZ(i,Math.sin(x*.25)*Math.cos(y*.2)*2.5+Math.random());}
+land.computeVertexNormals();
+mesh(land,'#2f7a68',0,-15,-28).rotation.x=-Math.PI/2;
+mesh(new THREE.BoxGeometry(90,.2,110),'#3f74c4',0,-15.2,-28);
+for(const [x,z,h] of [[-20,-10,14],[-24,-34,19],[21,-22,16],[24,-48,21],[-15,-58,17],[10,-65,15]]){
+  mesh(new THREE.ConeGeometry(h*.55,h,7),'#4b4f8f',x,-15+h/2,z);
+  mesh(new THREE.ConeGeometry(h*.14,h*.25,7),'#eef2ff',x,-15+h*.88,z);
+}
+scene.fog.near=22;scene.fog.far=65;
 const stars=[];
 for(let i=0;i<900;i++)stars.push((Math.random()-.5)*80,Math.random()*30-6,-55+Math.random()*20);
 const starGeo=new THREE.BufferGeometry();
@@ -91,7 +102,7 @@ const LEVELS=[
  coins:[[0,1,-7],[4,2,-10],[4,3,-15],[0,4,-18],[-5,4,-23],[-4,5,-29],[0,6,-32],[4,7,-35],[5,7,-42],[0,8,-46]],
  spikes:[[-5,4,-22],[-4,4,-22],[3,7,-41],[4,7,-41],[-1,9,-53],[1,9,-53]],slimes:[[-4,4,-20.5],[-4,4,-23.5],[4,7,-39.5],[0,9,-51.5]],mover:[6,.6,-4]}
 ];
-let level=0,L,coins,slimes,mover,moverMesh,goal,p,falls,got,won,frames,ticks=0,audio;
+let boosts=[],view3=0,level=0,L,coins,slimes,mover,moverMesh,goal,p,falls,got,won,frames,ticks=0,audio;
 function tree(x,y,z){
   mesh(new THREE.CylinderGeometry(.12,.18,.8,6),'#8a5a44',x,y+.4,z);
   mesh(new THREE.ConeGeometry(.7,1,7),'#3fae85',x,y+1.2,z);
@@ -137,6 +148,12 @@ function load(){
   mesh(new THREE.BoxGeometry(1,.6,.08),'#ffd166',gx+.55,gy+2.1,gz-2);
   tree(-2.4,0,-2.3);tree(2.4,0,-1);tree(gx-2,gy,gz-2);tree(gx+2.3,gy,gz+2);
   lantern(2.4,0,2.3);lantern(-2.4,0,2.3);lantern(gx-1.8,gy,gz+2.5);lantern(gx+1.8,gy,gz-2.5);
+  const big=L.plats.slice(1,-1).find(q=>q[3]>=5);
+  boosts=[['speed',2,0,-1.5],['speed',big[0]+1.5,big[1],big[2]+1.5],['spring',big[0]-1.8,big[1],big[2]-1.8],['spring',-2,0,-1.5]].map(([type,x,y,z])=>{
+    const m=type==='speed'?mesh(new THREE.OctahedronGeometry(.3),'#4de1ff',x,y+.6,z):mesh(new THREE.CylinderGeometry(.5,.6,.2,16),'#ff5fa2',x,y+.1,z);
+    m.material.emissive.set(type==='speed'?'#0b6a80':'#80184a');glow(m,type==='speed'?'#4de1ff':'#ff5fa2',1.4);
+    return {type,x,y,z,m,wait:0};
+  });
   falls=got=frames=0;won=false;respawn();
 }
 function respawn(){p={x:0,y:0,z:1,vy:0,ground:true,air:1};}
@@ -160,7 +177,7 @@ function update(){
   mover[0]=moverMesh.position.x=6+1.75*Math.sin(ticks*.02);
   if(p.ground&&Math.abs(p.y-mover[1])<.01&&over(p.x,p.z,mover))p.x+=mover[0]-old;
   let dx=(keys.right?1:0)-(keys.left?1:0), dz=(keys.down?1:0)-(keys.up?1:0);
-  const len=Math.hypot(dx,dz)||1;dx*=.1/len;dz*=.1/len;
+  const len=Math.hypot(dx,dz)||1;const v=(p.boost>0?.17:.1)/len;dx*=v;dz*=v;p.boost=Math.max(0,(p.boost||0)-1);
   if(dx||dz)hero.rotation.y=Math.atan2(-dx,-dz);
   if(!blocked(p.x+dx,p.y,p.z))p.x+=dx;
   if(!blocked(p.x,p.y,p.z+dz))p.z+=dz;
@@ -177,6 +194,12 @@ function update(){
   });
   if(p.y<-8||L.spikes.some(([x,y,z])=>Math.hypot(x-p.x,z-p.z)<.55&&p.y>=y-.1&&p.y<y+.5)){falls++;respawn();}
   if(p.ground)p.air=1;
+  boosts.forEach(b=>{
+    if(b.wait>0){b.wait--;b.m.visible=b.type==='spring'||b.wait===0;return;}
+    if(Math.hypot(b.x-p.x,b.z-p.z)>.7||Math.abs(p.y-b.y)>.9)return;
+    if(b.type==='speed'){p.boost=300;b.wait=600;b.m.visible=false;beep(1100);}
+    else{p.vy=.38;p.ground=false;p.air=1;b.wait=20;beep(520);}
+  });
   slimes.forEach((e,i)=>{
     if(!e.m.visible)return;
     e.m.position.x=e.x+1.6*Math.sin(ticks*(.02+level*.007)+i*2);
@@ -194,12 +217,24 @@ function draw(){
   coins.forEach(c=>c.rotation.z+=.04);
   const walking=p.ground&&!won&&(keys.left||keys.right||keys.up||keys.down);
   feet.forEach((f,i)=>f.position.z=-.22+(walking?Math.sin(performance.now()/80+i*Math.PI)*.18:0));
-  camera.position.set(p.x*.7,p.y+4.5,p.z+7.5);
+  boosts.forEach(b=>{if(b.type==='speed')b.m.rotation.y+=.05;});
+  const [cx,cy,cz]=CAMS[view3].at;
+  camera.position.set(p.x+cx,p.y+cy,p.z+cz);
   camera.lookAt(p.x,p.y+.5,p.z-2);
   sun.position.set(p.x+4,p.y+10,p.z+6);sun.target.position.set(p.x,p.y,p.z);
   const text=(won?(level<LEVELS.length-1?'Level complete! Press Jump for the next one. ':'You beat every level! Press Jump to start over. '):'')+`Level ${level+1}/${LEVELS.length}, coins ${got}/${coins.length}, falls ${falls}, time ${(frames/60).toFixed(1)} s`;
   if(hud.textContent!==text)hud.textContent=text;
   renderer.render(scene,camera);
+}
+const CAMS=[{name:'Follow',at:[0,4.5,7.5]},{name:'Close',at:[0,2.2,4.2]},{name:'Top down',at:[0,13,2]},{name:'Corner',at:[6,6,7]}];
+function nextCam(){view3=(view3+1)%CAMS.length;document.getElementById('cam').textContent='Camera: '+CAMS[view3].name;}
+document.getElementById('cam').onclick=nextCam;
+// Best three times per level, kept in this browser
+let scores={};
+try{scores=JSON.parse(localStorage.getItem('lantern-scores'))||{};}catch(e){}
+function saveScore(){
+  scores[level]=[...(scores[level]||[]),+(frames/60).toFixed(1)].sort((a,b)=>a-b).slice(0,3);
+  try{localStorage.setItem('lantern-scores',JSON.stringify(scores));}catch(e){}
 }
 const NAMES={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',Space:'jump'};
 const menu=document.getElementById('menu');
@@ -218,6 +253,7 @@ function show(type){
   if(type==='main'){button('Play',()=>play(0),a);const b=row();LEVELS.forEach((_,i)=>button('Level '+(i+1),()=>play(i),b));}
   if(type==='pause'){button('Resume',()=>play(),a);button('Restart level',()=>play(level),a);button('Main menu',()=>show('main'),a);}
   if(type==='win'){if(!last)button('Next level',()=>play(level+1),a);button('Replay',()=>play(level),a);button('Main menu',()=>show('main'),a);}
+  if(type!=='pause')add('p',type==='win'?'Best times: '+scores[level].map(t=>t+' s').join(', '):'Best: '+LEVELS.map((_,i)=>'L'+(i+1)+' '+(scores[i]?scores[i][0]+' s':'none yet')).join(', '));
   const c=row();button(muted?'Sound: off':'Sound: on',()=>{muted=!muted;show(type);},c);
 }
 document.getElementById('pause').onclick=()=>{if(!paused)show('pause');};
@@ -231,6 +267,7 @@ function press(k){
 addEventListener('keydown',e=>{
   if(e.code==='Escape'||e.code==='KeyP'){if(!paused)show('pause');else if(menu.querySelector('h2').textContent==='Paused')play();return;}
   if(paused)return;
+  if(e.code==='KeyC'){nextCam();return;}
   if(e.code==='KeyR')load();
   const k=NAMES[e.code];if(k){e.preventDefault();if(!e.repeat)press(k);}
 });
@@ -243,7 +280,7 @@ document.querySelectorAll('.pad button').forEach(b=>{
 let last=performance.now(),acc=0;
 function loop(now){
   acc+=Math.min(now-last,100);last=now;
-  while(acc>=1000/60){if(!paused){update();if(won)show('win');}acc-=1000/60;}
+  while(acc>=1000/60){if(!paused){update();if(won){saveScore();show('win');}}acc-=1000/60;}
   draw();requestAnimationFrame(loop);
 }
 load();show('main');requestAnimationFrame(loop);
