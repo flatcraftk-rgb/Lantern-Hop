@@ -19,7 +19,7 @@ button{background:var(--btn);color:var(--ink);border:2px solid var(--ink);border
 </head>
 <body>
 <h1>Lantern Hop</h1>
-<div>Arrow keys or WASD to move, Space to jump, R to restart.</div>
+<div>Arrow keys or WASD to move, Space to jump (press again in the air to double jump), R to restart.</div>
 <div id="view"></div>
 <div id="hud" aria-live="polite"></div>
 <div class="pad"><button data-k="left">Left</button><button data-k="up">Forward</button><button data-k="down">Back</button><button data-k="right">Right</button><button data-k="jump">Jump</button></div>
@@ -130,12 +130,60 @@ function draw(){
   feet.forEach((f,i)=>f.position.z=-.22+(walking?Math.sin(performance.now()/80+i*Math.PI)*.18:0));
   camera.position.set(p.x*.7,p.y+4.5,p.z+7.5);
   camera.lookAt(p.x,p.y+.5,p.z-2);
-  const text=(won?'You reached the flag! Press R or Jump to play again. ':'')+`Coins ${got}/${coins.length}, falls ${falls}`;
+  const text=(won?'You reached the flag! Press R or Jump to play again. ':'')+`Coins ${got}/${coins.length}, falls ${falls}, time ${(frames/60).toFixed(1)} s`;
   if(hud.textContent!==text)hud.textContent=text;
   renderer.render(scene,camera);
 }
+// Moving platform to a bonus island
+const mover=[6,.6,-4,2.5,2.5], island=[11,1.2,-4,2,2];
+PLATS.push(mover,island);
+const moverMesh=mesh(new THREE.BoxGeometry(2.5,.8,2.5),'#b98cff',6,.1,-4);
+mesh(new THREE.BoxGeometry(2,.8,2),'#5b6bb5',11,.7,-4);
+const bonus=mesh(new THREE.CylinderGeometry(.3,.3,.08,20),'#ffd166',11,1.9,-4);
+bonus.rotation.x=Math.PI/2;coins.push(bonus);
+// Slimes: jump on them to squash them
+const slimes=[[-4,3,-22.5],[4,5,-37.5]].map(([x,y,z])=>({x,y,m:mesh(new THREE.SphereGeometry(.4,16,12),'#c46bff',x,y+.35,z)}));
+let audio,ticks=0,frames=0;
+function beep(freq){
+  try{
+    audio=audio||new AudioContext();
+    const o=audio.createOscillator(),g=audio.createGain();
+    o.frequency.value=freq;g.gain.value=.08;
+    g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.15);
+    o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.15);
+  }catch(e){}
+}
+const baseUpdate=update, baseReset=reset;
+reset=function(){baseReset();frames=0;slimes.forEach(s=>s.m.visible=true);};
+update=function(){
+  if(won)return;
+  ticks++;frames++;
+  const old=mover[0];
+  mover[0]=moverMesh.position.x=6+1.75*Math.sin(ticks*.02);
+  if(p.ground&&Math.abs(p.y-mover[1])<.01&&over(p.x,p.z,mover))p.x+=mover[0]-old;
+  const before=got;
+  baseUpdate();
+  if(p.ground)p.air=1;
+  if(got>before)beep(880);
+  if(won)beep(1320);
+  slimes.forEach((s,i)=>{
+    if(!s.m.visible)return;
+    s.m.position.x=s.x+1.6*Math.sin(ticks*.025+i*2);
+    s.m.scale.y=.8+.1*Math.sin(ticks*.2);
+    const near=Math.hypot(s.m.position.x-p.x,s.m.position.z-p.z)<.7&&p.y>s.y-.5&&p.y<s.y+.7;
+    if(!near)return;
+    if(p.vy<0&&p.y>s.y+.25){s.m.visible=false;p.vy=.22;beep(440);}
+    else{falls++;beep(150);respawn();}
+  });
+};
 const NAMES={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',Space:'jump'};
-function press(k){if(k==='jump'&&won)reset();keys[k]=true;}
+function press(k){
+  if(k==='jump'){
+    if(won)reset();
+    else if(!p.ground&&p.air){p.vy=.24;p.air=0;beep(660);}
+  }
+  keys[k]=true;
+}
 addEventListener('keydown',e=>{
   if(e.code==='KeyR')reset();
   const k=NAMES[e.code];if(k){e.preventDefault();if(!e.repeat)press(k);}
